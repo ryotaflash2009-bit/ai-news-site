@@ -96,6 +96,7 @@ jobs:
 
   # 約27分待ってから、次の実行を予約する(GitHub の定期実行の遅れに頼らず、約30分ごとに更新するため)。
   # すでに別の実行が動いている・待っているときは予約しない(実行が二重・三重に増えないようにする)。
+  # ただし、GitHub 側の不具合で1時間半以上「待機中」のまま進まない実行は数えない(それで予約が途切れたことがあるため)。
   # 公開リポジトリなので、GitHub Actions の利用は無料
   schedule-next:
     needs: deploy
@@ -108,7 +109,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          others=$(gh run list --workflow publish.yml --limit 20 --json databaseId,status             --jq "[.[] | select(.databaseId != ${{ github.run_id }}) | select(.status != \"completed\")] | length")
+          others=$(gh run list --workflow publish.yml --limit 20 --json databaseId,status,createdAt             --jq "[.[] | select(.databaseId != ${{ github.run_id }}) | select(.status != \"completed\") | select(now - (.createdAt | fromdateiso8601) < 5400)] | length")
           if [ "$others" -gt 0 ]; then
             echo "ほかの実行(${others}件)が動いているため、次の実行は予約しません"
           else
