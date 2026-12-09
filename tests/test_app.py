@@ -259,6 +259,27 @@ class TestOfficialPages(TestCase):
                 app.read_entries(stale)
 
 
+class TestXaiNewLayout(TestCase):
+    def test_spacexsi_news_layout(self):
+        # 2026年12月からの形: <time dateTime> → <h2> → <a href="/news/...">
+        card = ('<li><p><span>Company</span><time dateTime="{d}">x</time></p><h2><span>{t}</span></h2>'
+                '<div><a href="/news/{slug}"><span>Read post<span>: {t}</span></span></a></div></li>')
+        page = "<ul>" + "".join(card.format(d=d, t=t, slug=slug) for d, t, slug in [
+            ("2026-10-22", "Introducing the Partner Network", "partner"),
+            ("2026-09-21", "Introducing Grok 4.7", "grok-4-7"),
+            ("2026-09-01", "Biosecurity at the frontier", "bio")]) + "</ul>"
+        # モデルの年表(日のない日付)は記事の一覧ではないので読まない。過去の記事の一覧は読む
+        page += ('<ol><li><a href="/news/grok-1"><span><span>Grok 1</span><time dateTime="2024-03-17">Mar 2024</time>'
+                 '</span></a></li></ol><ul><li><a href="/news/foundry"><span><span>Product</span><span>'
+                 '<time dateTime="2026-08-26">Aug 26, 2026</time></span></span><span>Grok 4.6 on Foundry</span></a></li></ul>')
+        items = app.parse_xai(page, "https://spacexsi.com/news")
+        self.assertEqual([i["title"] for i in items],
+                         ["Introducing the Partner Network", "Introducing Grok 4.7", "Biosecurity at the frontier",
+                          "Grok 4.6 on Foundry"])
+        self.assertEqual(items[1]["link"], "https://spacexsi.com/news/grok-4-7")
+        self.assertEqual(items[0]["published_parsed"][:3], (2026, 10, 22))
+
+
 class TestFailures(TestCase):
     SERVICE = {"label": "Claude", "company": "Anthropic", "color": "#e0835f", "color_strong": "#ec9677",
                "match": app.SERVICES["claude"]["match"],
@@ -339,7 +360,7 @@ def fake_internet():
     return FakeNetwork({
         "anthropic.com": anthropic_page([(f"a{k}", f"Anthropic post {k}", f"{d:%Y-%m-%d}", "news")
                                          for k, d in enumerate(days)]),
-        "x.ai": xai_page([(f"x{k}", f"Grok post {k}", d, "summary") for k, d in enumerate(days)]),
+        "spacexsi.com": xai_page([(f"x{k}", f"Grok post {k}", d, "summary") for k, d in enumerate(days)]),
         "deepseek.com": deepseek_page([(100 + k, f"DeepSeek-V{k} Release", d) for k, d in enumerate(days)]),
         "news.google.com": news,
         "": generic,

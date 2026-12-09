@@ -134,8 +134,10 @@ SERVICES = {
         "match": re.compile(rf"(?i:grok|グロック|spacex ?ai|spacex ?si|スペースX ?AI|スペースX ?SI)|{word('xAI')}"),
         "feeds": [
             # x.ai は公式RSSを出していないため、公式ニュースページを直接読み取る
-            {"name": "xAI公式", "url": "https://x.ai/news", "limit": 20, "official": True, "parser": "xai",
-             "max_silence_days": 30},
+            # x.ai/news は社名変更で spacexsi.com/news に移った(2026年12月)
+            # 公式の発表は1〜2か月あくことがあるので、更新停止とみなすのは90日から
+            {"name": "xAI公式", "url": "https://spacexsi.com/news", "limit": 20, "official": True, "parser": "xai",
+             "max_silence_days": 90},
             {"name": "TechCrunch", "url": "https://techcrunch.com/tag/xai/feed/", "limit": 20},
             {"name": "TechCrunch", "url": "https://techcrunch.com/tag/grok/feed/", "limit": 20},
             *AI_MEDIA,
@@ -342,8 +344,34 @@ def parse_anthropic(page, url):
 
 
 def parse_xai(page, url):
-    """x.ai/news: 記事カード(<a href="/news/..."> の中の見出し・説明・日付)を読む。"""
+    """xAI(SpaceX Super Intelligence)の公式ニュース一覧を読む。
+
+    2026年12月からの形(spacexsi.com/news): 記事ごとに <time dateTime="2026-10-22"> の日付、<h2> の見出し、
+    <a href="/news/..."> のリンクが、この順に並ぶ。それより前の形(x.ai/news: <a> の中に見出しと日付)にも対応する。
+    """
     articles = {}
+    for m in re.finditer(r'<a[^>]+href="(/news/[a-z0-9-]+)"[^>]*>(.*?)</a>', page, re.S):
+        inner, title, date = m[2], None, None
+        read_post = re.search(r"Read post<span[^>]*>:\s*(?:<!-- -->)?(.*?)</span>", inner, re.S)
+        if read_post:
+            # 記事カード: 日付と見出しはリンクの手前にある(日付はリンクの直前の <time>)
+            title = clean_text(read_post[1])
+            date = (re.findall(r'<time[^>]*dateTime="(\d{4})-(\d{2})-(\d{2})', page[max(0, m.start() - 6000):m.start()])
+                    or [None])[-1]
+        else:
+            # 過去の記事の一覧: リンクの中に分類・日付・見出しが並ぶ。日付が「Mar 2024」のように日のないもの
+            # (モデルの年表)は記事の一覧ではないので使わない
+            t = re.search(r'<time[^>]*dateTime="(\d{4})-(\d{2})-(\d{2})[^"]*"[^>]*>([^<]*)</time>', inner)
+            if t and re.search(r"\d{1,2}, \d{4}", t[4]):
+                date = t.groups()[:3]
+                spans = [clean_text(x) for x in re.findall(r"<span[^>]*>([^<]+)</span>", inner)]
+                spans = [x for x in spans if x and x not in ("Product", "Company", "API", "Research")]
+                title = spans[-1] if spans else None
+        if title and date and m[1] not in articles:
+            articles[m[1]] = {"title": title, "link": urllib.parse.urljoin(url, m[1]), "summary": "",
+                              "published_parsed": _date_tuple(*date)}
+    if articles:
+        return list(articles.values())
     for m in re.finditer(r'<a[^>]+href="(/news/[a-z0-9-]+)"[^>]*>(.*?)</a>', page, re.S):
         title = re.search(r"<h[1-4][^>]*>(.*?)</h[1-4]>", m[2], re.S)
         date = re.search(r">\s*([A-Z][a-z]{2})[a-z]* (\d{1,2}), (\d{4})\s*<", m[2])
@@ -510,6 +538,8 @@ def fetch_feed(feed, service):
             "date_only": (published.hour, published.minute, published.second) == (0, 0, 0),
             "source": feed["name"],
             "priority": SOURCE_PRIORITY[kind],
+            # Googleニュースの掲載元のサイト(画面には出さない。ファクトチェックで掲載元を確かめるのに使う)
+            "site": (entry.get("source") or {}).get("href") or "",
         })
     # フィードの並び順は新しい順とは限らない(Googleニュースは関連度順)ので、日時で並べてから上位を使う
     items.sort(key=lambda i: i["published"], reverse=True)
