@@ -161,13 +161,16 @@ class TestRelevance(TestCase):
                   "Grokで画像編集する方法｜X・アプリ別の使い方 - AIsmiley",
                   "Grok Imagineとは？特徴・料金まで徹底解説【2026年最新】 - AIsmiley",
                   "Grokの新機能、気を付けるべきことは？ - ITmedia",
-                  "xAI、Grok 5を発表 料金は据え置き - ITmedia"]
+                  "xAI、Grok 5を発表 料金は据え置き - ITmedia",
+                  "Microsoft Copilot のエージェントを AWS Quick に移行する - Amazon Web Services (AWS)",
+                  "Migrate your Microsoft Copilot agents to AWS Quick - AWS",
+                  "xAI、旧モデルのユーザーをGrok 5に移行する - ITmedia"]
         data = rss([(t, "https://e.com/" + str(n), ago(hours=1), "", t.rsplit(" - ", 1)[1])
                     for n, t in enumerate(titles)])
         with mock.patch.object(app, "download", FakeNetwork({"feed.test": data})):
             items, dropped = app.fetch_feed(feed, app.SERVICES["grok"])
-        self.assertEqual(sorted(i["title"] for i in items), sorted(titles[3:]))
-        self.assertEqual(dropped["解説記事"], 3)
+        self.assertEqual(sorted(i["title"] for i in items), sorted(titles[3:5] + titles[7:]))
+        self.assertEqual(dropped["解説記事"], 5)
 
     def test_more_explainers_event_ads_and_posts_are_dropped(self):
         feed = {"name": "Googleニュース", "url": "https://feed.test/g", "limit": 50}
@@ -183,6 +186,14 @@ class TestRelevance(TestCase):
             items, dropped = app.fetch_feed(feed, app.SERVICES["grok"])
         self.assertEqual(sorted(i["title"] for i in items), sorted(t for t, _ in rows[5:]))
         self.assertEqual((dropped["解説記事"], dropped["宣伝・催し"], dropped["信頼できない掲載元"]), (1, 2, 2))
+
+    def test_repeated_publisher_suffix_is_shown_once(self):
+        feed = {"name": "Googleニュース", "url": "https://feed.test/g", "limit": 50}
+        data = rss([("ChatGPT、米国の最多DLアプリに - iPhone Mania - iPhone Mania", "https://e.com/1", ago(hours=1),
+                     "", "iPhone Mania")])
+        with mock.patch.object(app, "download", FakeNetwork({"feed.test": data})):
+            items, _ = app.fetch_feed(feed, app.SERVICES["chatgpt"])
+        self.assertEqual([i["title"] for i in items], ["ChatGPT、米国の最多DLアプリに - iPhone Mania"])
 
     def test_line_breaks_in_titles_become_spaces(self):
         feed = {"name": "ITmedia AI+", "url": "https://feed.test/i", "limit": 50}
@@ -241,11 +252,18 @@ class TestOfficialPages(TestCase):
         self.assertEqual(entries[0]["published_parsed"], (2026, 10, 17, 0, 0, 0))
 
     def test_deepseek_follows_news_link_from_top_page(self):
-        top = b'<html><a class="navbar" href="/news/news261017">News</a></html>'
+        top = b'<html><a class="navbar" href="/news/news261017/">News</a></html>'
         news = deepseek_page([(261017, "DeepSeek-V4.1-Flash-1017 Release", datetime(2026, 10, 17))])
         with mock.patch.object(app, "download", FakeNetwork({"/news/news261017": news})):
             entries = app.parse_deepseek(top.decode(), "https://api-docs.deepseek.com/")
         self.assertEqual([e["link"] for e in entries], ["https://api-docs.deepseek.com/news/news261017"])
+
+    def test_deepseek_links_with_trailing_slash(self):
+        # 2026年12月から、リンクの最後に「/」が付く形になった
+        page = '<a href="/news/news261113/">DeepSeek Full-Suite App API Release 2026/11/13</a>' * 1
+        entries = app.parse_deepseek(page, "https://api-docs.deepseek.com/news/news261113/")
+        self.assertEqual([(e["title"], e["link"]) for e in entries],
+                         [("DeepSeek Full-Suite App API Release", "https://api-docs.deepseek.com/news/news261113/")])
 
     def test_changed_page_and_stale_feed_are_failures(self):
         changed = {"name": "Anthropic公式", "url": "https://www.anthropic.com/news", "limit": 20, "parser": "anthropic"}

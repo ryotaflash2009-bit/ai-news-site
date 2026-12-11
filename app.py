@@ -220,12 +220,17 @@ UNRELIABLE_PUBLISHERS = re.compile(
 #   laodong.vn: 海外サイトの自動翻訳(上と同じ)
 #   moomoo.com: 投資アプリの利用者投稿(「ねえ @grok、…」のような個人の書き込み)
 #   t.co: X(旧Twitter)の投稿へのリンク
+#   ai.freelance-job.com: 記者名のない自動作成風のまとめ記事。ファクトチェック(12/11)で、他社の製品名の取り違え
+#     (Meta の「Muse」を Microsoft の製品と書く)や、方針の発表を「公開を制限」と書く大げさな見出しが見つかった
 UNRELIABLE_DOMAINS = ("hashout.jp", "mezha.net", "vietnam.vn", "martincid.com", "techflowpost.com",
-                      "panewslab.com", "ai-market.jp", "laodong.vn", "moomoo.com", "t.co")
+                      "panewslab.com", "ai-market.jp", "laodong.vn", "moomoo.com", "t.co", "ai.freelance-job.com")
 # ニュースではない「〇〇とは？〜を解説」「〜する方法｜…」のような解説・使い方の記事。
 # 内容を更新するたびに日付だけが新しくなるため、ニュースの日付として正しくない(例: 古いモデルの解説が今日の日付で並ぶ)
 EVERGREEN_TITLE = re.compile(r"とは[？?].*(解説|紹介|違い|比較|まとめ)|方法[｜|]|徹底解説|(特徴|料金|使い方)[^。]*を解説"
-                             r"|[？?][^？?]*(違い|設定|対策|方法|使い方|料金|ステップ)[^？?]*を解説")
+                             r"|[？?][^？?]*(違い|設定|対策|方法|使い方|料金|ステップ)[^？?]*を解説"
+                             # 他社の製品への乗り換え手順(「〇〇を△△に移行する」)。会社が主語のニュース
+                             # (「xAI、旧モデルのユーザーをGrok 5に移行する」)は読点があるので当てはまらない
+                             r"|^[^、。,]+を[^、。,]+(に|へ)移行する(\s+-\s+[^-]+)?$|^Migrate your ")
 # ニュースではない、セミナー・勉強会などの宣伝(参加者の募集)
 EVENT_AD_TITLE = re.compile(r"(ウェビナー|セミナー|勉強会|講座|説明会|ハンズオン|ワークショップ)[^。]*"
                             r"(開催|参加無料|無料招待|申込|受付|募集)|(開催|参加無料)[^。]*(ウェビナー|セミナー|勉強会|講座)")
@@ -391,7 +396,8 @@ def parse_deepseek(page, url, follow=True):
     トップページには一覧がないので、メニューの「News」のリンク先(最新のお知らせのページ)をたどって読む
     (個々のお知らせのページは消えることがあるため、いつもあるトップページから入る)。"""
     articles = {}
-    for m in re.finditer(r'<a[^>]+href="(/news/news\d+)"[^>]*>(.*?)</a>', page, re.S):
+    # リンクは「/news/news261113」でも「/news/news261113/」(2026年12月から)でも読む
+    for m in re.finditer(r'<a[^>]+href="(/news/news\d+/?)"[^>]*>(.*?)</a>', page, re.S):
         text = clean_text(m[2])
         date = re.fullmatch(r"(.+?)\s+(\d{4})/(\d{2})/(\d{2})", text)
         if date and m[1] not in articles:
@@ -509,6 +515,11 @@ def fetch_feed(feed, service):
         if is_unreliable(publisher, (entry.get("source") or {}).get("href")):
             dropped["信頼できない掲載元"] += 1
             continue
+        if publisher:
+            # 「見出し - iPhone Mania - iPhone Mania」のように末尾の媒体名が重なっているものは1つにする
+            suffix = " - " + publisher.strip()
+            while title.endswith(suffix + suffix):
+                title = title[: -len(suffix)]
         core = core_title(title, publisher)
         text = clean_text(entry.get("summary", ""))
         if not feed.get("official"):
