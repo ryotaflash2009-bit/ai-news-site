@@ -326,6 +326,33 @@ class TestFailures(TestCase):
         self.assertEqual(len(news["items"]), 1)
         self.assertEqual(news["errors"], ["B（HTTP 503）"])
 
+    def test_partial_failure_keeps_that_feeds_recent_items(self):
+        # B だけ一時的に失敗: B の前回の記事は残す(A の前回の記事は今回の取得分を使う)。前回が古すぎれば残さない
+        saved = {"items": [item("Claude from B", source="B"), item("Claude old A", source="A")],
+                 "last_success": app.time.time() - 1800}
+        pages = {"a.test": rss([("Claude news", "https://e.com/1", ago(hours=1), "", None)]),
+                 "b.test": urllib.error.HTTPError("u", 404, "x", None, None)}
+        with mock.patch.object(app, "load_snapshot", return_value=saved):
+            news = self.get(pages)
+        self.assertEqual(sorted(i["title"] for i in news["items"]), ["Claude from B", "Claude news"])
+        self.assertEqual(news["errors"], ["B（HTTP 404）"])
+        self.assertIsNotNone(news["carried_from"])
+        app._cache.clear()
+        app._raw_cache.clear()
+        saved["last_success"] = app.time.time() - 4 * 3600
+        with mock.patch.object(app, "load_snapshot", return_value=saved):
+            news = self.get(pages)
+        self.assertEqual([i["title"] for i in news["items"]], ["Claude news"])
+        self.assertIsNone(news["carried_from"])
+
+    def test_rate_limit_waits_longer(self):
+        busy = urllib.error.HTTPError("u", 429, "busy", {"Retry-After": "120"}, None)
+        self.assertEqual(app.retry_wait(busy), 20)
+        self.assertEqual(app.retry_wait(urllib.error.HTTPError("u", 429, "busy", {}, None)), 10)
+        self.assertEqual(app.retry_wait(urllib.error.HTTPError("u", 503, "x", {}, None)), 2)
+        self.assertTrue(app.is_transient(busy))
+        self.assertFalse(app.is_transient(urllib.error.HTTPError("u", 404, "nf", None, None)))
+
     def test_total_failure_keeps_previous_items_marked_stale(self):
         first = self.get({"a.test": rss([("Claude news", "https://e.com/1", ago(hours=1), "", None)]),
                           "b.test": rss([("Claude more", "https://e.com/2", ago(hours=2), "", None)])})

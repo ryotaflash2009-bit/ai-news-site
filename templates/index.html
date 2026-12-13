@@ -273,7 +273,7 @@
       <p class="notice" role="alert"><strong>すべての取得先からニュースを取得できませんでした：</strong>{{ errors|join("、") }}。</p>
       {% elif errors %}
       <p class="notice" role="alert"><strong>一部の取得先からニュースを取得できませんでした：</strong>{{ errors|join("、") }}。
-        下の一覧には、取得できた取得先のニュースだけを表示しています。</p>
+        {% if carried_from %}取得できなかった取得先の記事は、{{ carried_from|jst }} に取得した分を表示しています。{% else %}下の一覧には、取得できた取得先のニュースだけを表示しています。{% endif %}</p>
       {% endif %}
       {# 公開版はこのページを作った時刻のまま保存されるので、自動更新が止まっていないかをブラウザ側でも確かめる #}
       <p class="notice" id="age-notice" role="alert" hidden data-ts="{{ (last_success or fetched_at)|iso }}"></p>

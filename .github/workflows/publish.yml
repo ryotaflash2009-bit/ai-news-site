@@ -1,6 +1,7 @@
 # ニュースを定期的に取得して、GitHub Pages に公開する
-# - 約30分ごとに自動実行。GitHub の定期実行(schedule)は混雑で数時間あくことがあるため、
-#   公開が終わったら約27分待って次の実行を自分で予約する(「次の実行を予約」の段)。
+# - 約10分ごとに自動実行。GitHub の定期実行(schedule)は混雑で数時間あくことがあるため、
+#   公開が終わったら約8分待って次の実行を自分で予約する(「次の実行を予約」の段)。
+#   (取得と公開は1回1分ほど。GitHub Pages の公開回数の目安(1時間に10回)と、取得先への負担を考えて約10分にしている)
 #   定期実行は、この予約が途切れたときに再開させる役目
 # - コードを更新(push)したときにも実行
 # - GitHub の Actions 画面から手動でも実行できる(Run workflow ボタン)
@@ -85,7 +86,7 @@ jobs:
           VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
         run: |
           # Vercel の無料プランは1日の公開回数に上限があるので、依頼は約2時間に1回にする
-          if [ $(( $(date +%s) / 1800 % 4 )) -ne 0 ]; then
+          if [ $(( $(date +%s) / 600 % 12 )) -ne 0 ]; then
             echo "Vercel の再公開は約2時間に1回のため、今回はスキップします"
           elif [ -n "$VERCEL_DEPLOY_HOOK" ]; then
             curl -fsS -X POST "$VERCEL_DEPLOY_HOOK" > /dev/null
@@ -94,7 +95,7 @@ jobs:
             echo "VERCEL_DEPLOY_HOOK が未登録のため、Vercel の再公開はスキップします"
           fi
 
-  # 約27分待ってから、次の実行を予約する(GitHub の定期実行の遅れに頼らず、約30分ごとに更新するため)。
+  # 約8分待ってから、次の実行を予約する(GitHub の定期実行の遅れに頼らず、約10分ごとに更新するため)。
   # すでに別の実行が動いている・待っているときは予約しない(実行が二重・三重に増えないようにする)。
   # ただし、GitHub 側の不具合で1時間半以上「待機中」のまま進まない実行は数えない(それで予約が途切れたことがあるため)。
   # 公開リポジトリなので、GitHub Actions の利用は無料
@@ -102,8 +103,8 @@ jobs:
     needs: deploy
     runs-on: ubuntu-latest
     steps:
-      - name: Wait about 27 minutes
-        run: sleep 1620
+      - name: Wait about 8 minutes
+        run: sleep 480
       - name: Start the next run unless another one is already running
         env:
           GH_TOKEN: ${{ github.token }}

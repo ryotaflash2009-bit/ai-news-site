@@ -423,13 +423,28 @@ _raw_cache = {}
 
 
 RETRY_WAIT_SECONDS = 2
+CARRY_OVER_SECONDS = 3 * 3600   # 取得に失敗した取得先の前回の記事を残すのは、前回の取得がこの時間以内のときだけ
+
+
+RATE_LIMIT_WAIT_SECONDS = 10   # 「アクセスが多すぎる」(429)などのときに待つ時間(相手の指定が長ければ最大20秒)
 
 
 def is_transient(e):
-    """一時的なエラー(時間切れ・接続失敗・相手サーバーの5xx)かどうか。1回だけ取り直す対象。"""
+    """一時的なエラー(時間切れ・接続失敗・相手サーバーの5xx・アクセス過多の429・一時的な403)かどうか。1回だけ取り直す対象。
+    429・403 は、Googleニュースや Ars Technica がまれに一時的に返す(数分後には取れる)。"""
     if isinstance(e, urllib.error.HTTPError):
-        return e.code >= 500
+        return e.code >= 500 or e.code in (403, 429)
     return isinstance(e, (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError))
+
+
+def retry_wait(e):
+    """取り直す前に待つ秒数。アクセス過多・拒否のときは長めに待つ。"""
+    if isinstance(e, urllib.error.HTTPError) and e.code in (403, 429):
+        try:
+            return min(20, max(RATE_LIMIT_WAIT_SECONDS, int(e.headers.get("Retry-After", 0))))
+        except (TypeError, ValueError):
+            return RATE_LIMIT_WAIT_SECONDS
+    return RETRY_WAIT_SECONDS
 
 
 def decompress(data):
@@ -452,7 +467,7 @@ def download(url):
         if not is_transient(e):
             raise
         log.info("一時的なエラーのため取り直します: %s → %r", url, e)
-        time.sleep(RETRY_WAIT_SECONDS)
+        time.sleep(retry_wait(e))
         with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as res:
             data = res.read()
     data = decompress(data)
@@ -639,6 +654,7 @@ def get_news(service_key):
     service = SERVICES[service_key]
     feeds = service["feeds"]
     items, errors, ok = [], [], 0
+    failed = []
     dropped = {}
     with ThreadPoolExecutor(max_workers=len(feeds)) as pool:
         futures = [(pool.submit(fetch_feed, f, service), f) for f in feeds]
@@ -648,6 +664,7 @@ def get_news(service_key):
             except Exception as e:  # 1つのフィードが失敗しても、ほかは表示する
                 reason = error_reason(e)
                 errors.append(f"{feed['name']}（{reason}）")
+                failed.append(feed["name"])
                 log.warning("[%s] 取得失敗: %s %s → %r", service_key, feed["name"], feed["url"], e)
                 continue
             ok += 1
@@ -656,6 +673,16 @@ def get_news(service_key):
                 dropped[k] = dropped.get(k, 0) + v
 
     now = time.time()
+    carried_from = None
+    if failed and ok:
+        # 一部の取得先だけ失敗した(一時的なことが多い): その取得先の前回の記事を残し、一覧から急に消えないようにする。
+        # 古くなりすぎないよう、前回の取得が CARRY_OVER_SECONDS 以内のときだけ
+        prev = cached if cached and cached.get("items") else load_snapshot(service_key)
+        if prev and prev.get("last_success") and now - prev["last_success"] < CARRY_OVER_SECONDS:
+            kept = [i for i in prev["items"] if i.get("source") in failed]
+            if kept:
+                items.extend(kept)
+                carried_from = prev["last_success"]
     unique, merged = dedupe(items)
     unique.sort(key=lambda i: i["published"], reverse=True)
     unique = unique[:MAX_ITEMS]
@@ -670,7 +697,7 @@ def get_news(service_key):
         result = {"items": cached["items"], "last_success": cached["last_success"], "stale": True}
     else:
         result = {"items": [], "last_success": None, "stale": True}
-    result.update(time=now, errors=errors)
+    result.update(time=now, errors=errors, carried_from=carried_from)
     _cache[service_key] = result
 
     log.info("[%s] 取得先 成功 %d/%d・表示 %d件・重複まとめ %d件・除外 %s%s",
@@ -726,7 +753,8 @@ def render_page(current, tab_url):
     return render_template("index.html", items=news["items"], errors=news["errors"], stale=news["stale"],
                            sources=sources, services=SERVICES, current=current, service=SERVICES[current],
                            tab_url=tab_url, canonical_url=canonical_url(current), fetched_at=utc(news["time"]),
-                           last_success=utc(news["last_success"]), year=datetime.now().year)
+                           last_success=utc(news["last_success"]), carried_from=utc(news.get("carried_from")),
+                           year=datetime.now().year)
 
 
 def page_file(key):
