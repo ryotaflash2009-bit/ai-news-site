@@ -150,6 +150,8 @@ SERVICES = {
         "color": "#8e8cff",          # タブ・見出し・ボタンのイメージカラー(暗い背景で見やすい明るさ)
         "color_strong": "#aeacff",   # 文字色・ホバー用の少し明るい色
         "match": re.compile(r"deepseek|ディープシーク|深度求索", re.I),
+        # 同じ名前の曲(グライムスの「DeepSeek」など)は AI の DeepSeek とは別物
+        "exclude": re.compile(r"grimes|グライムス|(ニュー|最新)シングル|シングル[「“]|ミュージック・?ビデオ|楽曲|アルバム", re.I),
         "feeds": [
             # DeepSeek は公式RSSを出していないため、公式APIドキュメントの「News」一覧(リリース名と日付)を読み取る。
             # 発表の間隔が数か月あくこともあるので、更新停止の判定はしない
@@ -220,10 +222,12 @@ UNRELIABLE_PUBLISHERS = re.compile(
 #   laodong.vn: 海外サイトの自動翻訳(上と同じ)
 #   moomoo.com: 投資アプリの利用者投稿(「ねえ @grok、…」のような個人の書き込み)
 #   t.co: X(旧Twitter)の投稿へのリンク
+#   chaincatcher.com: 中国の暗号資産ニュースの自動翻訳(panewslab.com などと同じ)
 #   ai.freelance-job.com: 記者名のない自動作成風のまとめ記事。ファクトチェック(12/11)で、他社の製品名の取り違え
 #     (Meta の「Muse」を Microsoft の製品と書く)や、方針の発表を「公開を制限」と書く大げさな見出しが見つかった
 UNRELIABLE_DOMAINS = ("hashout.jp", "mezha.net", "vietnam.vn", "martincid.com", "techflowpost.com",
-                      "panewslab.com", "ai-market.jp", "laodong.vn", "moomoo.com", "t.co", "ai.freelance-job.com")
+                      "panewslab.com", "ai-market.jp", "laodong.vn", "moomoo.com", "t.co", "ai.freelance-job.com",
+                      "chaincatcher.com")
 # ニュースではない「〇〇とは？〜を解説」「〜する方法｜…」のような解説・使い方の記事。
 # 内容を更新するたびに日付だけが新しくなるため、ニュースの日付として正しくない(例: 古いモデルの解説が今日の日付で並ぶ)
 EVERGREEN_TITLE = re.compile(r"とは[？?].*(解説|紹介|違い|比較|まとめ)|方法[｜|]|徹底解説|(特徴|料金|使い方)[^。]*を解説"

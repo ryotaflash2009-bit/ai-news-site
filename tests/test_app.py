@@ -187,6 +187,16 @@ class TestRelevance(TestCase):
         self.assertEqual(sorted(i["title"] for i in items), sorted(t for t, _ in rows[5:]))
         self.assertEqual((dropped["解説記事"], dropped["宣伝・催し"], dropped["信頼できない掲載元"]), (1, 2, 2))
 
+    def test_song_named_deepseek_is_not_deepseek_news(self):
+        feed = {"name": "Googleニュース", "url": "https://feed.test/g", "limit": 50}
+        rows = [("Grimes、ニューシングル「DeepSeek / Killing God With Computers」をリリース！ - indienative", "indienative"),
+                ("グライムス、最新シングル“Deepseek”のミュージック・ビデオが公開 - NME Japan", "NME Japan"),
+                ("DeepSeek、APIにWeb検索機能を追加 - CodeZine", "CodeZine")]
+        data = rss([(t, "https://e.com/" + str(n), ago(hours=1), "", p) for n, (t, p) in enumerate(rows)])
+        with mock.patch.object(app, "download", FakeNetwork({"feed.test": data})):
+            items, _ = app.fetch_feed(feed, app.SERVICES["deepseek"])
+        self.assertEqual([i["title"] for i in items], ["DeepSeek、APIにWeb検索機能を追加 - CodeZine"])
+
     def test_repeated_publisher_suffix_is_shown_once(self):
         feed = {"name": "Googleニュース", "url": "https://feed.test/g", "limit": 50}
         data = rss([("ChatGPT、米国の最多DLアプリに - iPhone Mania - iPhone Mania", "https://e.com/1", ago(hours=1),
