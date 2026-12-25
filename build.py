@@ -27,7 +27,8 @@ DIST = Path(__file__).parent / "dist"
 def save_snapshot(key, news):
     """次回のために、今回表示した内容を data/タブ名.json に保存する(タイトル・短い抜粋・リンクのみ)。"""
     items = [{**i, "published": i["published"].isoformat()} for i in news["items"]]
-    data = {"last_success": news["last_success"], "stale": news["stale"], "errors": news["errors"], "items": items}
+    data = {"last_success": news["last_success"], "stale": news["stale"], "errors": news["errors"], "items": items,
+            "first_dates": news.get("first_dates") or {}}
     (DIST / "data" / f"{key}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 

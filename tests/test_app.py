@@ -345,6 +345,45 @@ class TestFailures(TestCase):
         self.assertEqual([i["title"] for i in news["items"]], ["Claude news"])
         self.assertIsNone(news["carried_from"])
 
+    def test_google_dates_do_not_move_forward(self):
+        def g(link, when):
+            return {**item(link, source="Googleニュース", link=link), "published": when, "site": "https://m.test"}
+        utc = timezone.utc
+        first = datetime.now(utc).replace(month=1, day=10, hour=3, minute=21, second=5, microsecond=0)
+        now_ = first + timedelta(days=2)
+        old, moved = g("https://g/1", first), g("https://g/1", now_)
+        dates = app.fix_google_dates([old], {})
+        with mock.patch.object(app, "FIRST_DATES_DAYS", 4000):
+            dates = app.fix_google_dates([old], {})
+            app.fix_google_dates([moved], dates)                    # 後ろにずらされた日付は元に戻す
+            self.assertEqual(moved["published"], first)
+            stamp = g("https://g/2", first.replace(hour=8, minute=0, second=0))
+            app.fix_google_dates([stamp], {"https://g/2": first.replace(hour=11).isoformat()})
+            self.assertEqual(stamp["published"].hour, 11)           # 仮の時刻より、前に見た正確な時刻を使う
+            self.assertFalse(stamp["date_only"])
+            unknown = g("https://g/3", first.replace(hour=8, minute=0, second=0))
+            app.fix_google_dates([unknown], {})
+            self.assertTrue(unknown["date_only"])                   # 仮の時刻しかなければ日付だけ表示
+        official = {**item("x"), "published": now_}
+        app.fix_google_dates([official], {official["link"]: first.isoformat()})
+        self.assertEqual(official["published"], now_)               # Googleニュース以外はそのまま
+
+    def test_same_title_with_added_subtitle_is_one_story(self):
+        a = item("「Copilot」アプリと「Edge」でパスワードや閲覧履歴を同期、2027年1月中旬から")
+        b = item("「Copilot」アプリと「Edge」でパスワードや閲覧履歴を同期、2027年1月中旬から／Windows/Mac版が対象、オプトイン制")
+        self.assertTrue(app.is_same_story(a, b))
+        self.assertFalse(app.is_same_story(item("OpenAI、GPT-6を発表"), item("OpenAI、GPT-6を発表 料金は据え置き")))
+
+    def test_software_library_pages_are_explainers(self):
+        self.assertTrue(app.EVERGREEN_TITLE.search("「Gemini」Googleが開発した対話型生成AI／大規模言語モデル"))
+        self.assertFalse(app.EVERGREEN_TITLE.search("「Gemini 4」Googleが開発したモデル、日本でも提供開始"))
+        self.assertTrue(app.EVENT_AD_TITLE.search("資料を爆速作成する技を実演＜イプロスAI 2027 冬・1/29・聴講無料＞"))
+
+    def test_every_tab_also_searches_recent_news(self):
+        for key, service in app.SERVICES.items():
+            urls = [f["url"] for f in service["feeds"] if f["name"] == "Googleニュース"]
+            self.assertEqual(sum("when%3A2d" in u for u in urls), 1, key)
+
     def test_rate_limit_waits_longer(self):
         busy = urllib.error.HTTPError("u", 429, "busy", {"Retry-After": "120"}, None)
         self.assertEqual(app.retry_wait(busy), 20)

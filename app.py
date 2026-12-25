@@ -23,8 +23,17 @@ import feedparser
 from flask import Flask, render_template, request
 
 
-def google_news(query):
-    """Googleニュース(日本語)の検索フィードのURLを作る。"""
+RECENT = "when:2d"
+
+
+def google_news(query, period=None):
+    """Googleニュース(日本語)の検索フィードのURLを作る。
+
+    期間を指定しない検索は「関連度の高い100件」なので、新しい記事が漏れることがある。
+    そこで各タブとも、直近2日に絞った検索(period=RECENT)を合わせて使う。
+    """
+    if period:
+        query = f"({query}) {period}"
     return ("https://news.google.com/rss/search?q=" + urllib.parse.quote(query)
             + "&hl=ja&gl=JP&ceid=JP:ja")
 
@@ -84,6 +93,7 @@ SERVICES = {
             {"name": "The Verge", "url": "https://www.theverge.com/rss/anthropic/index.xml", "limit": 20},
             *AI_MEDIA,
             {"name": "Googleニュース", "url": google_news("Anthropic OR Claude AI"), "limit": 30},
+            {"name": "Googleニュース", "url": google_news("Anthropic OR Claude AI", RECENT), "limit": 40},
         ],
     },
     "chatgpt": {
@@ -100,6 +110,7 @@ SERVICES = {
             {"name": "The Verge", "url": "https://www.theverge.com/rss/openai/index.xml", "limit": 20},
             *AI_MEDIA,
             {"name": "Googleニュース", "url": google_news("OpenAI OR ChatGPT"), "limit": 30},
+            {"name": "Googleニュース", "url": google_news("OpenAI OR ChatGPT", RECENT), "limit": 40},
         ],
     },
     "gemini": {
@@ -123,6 +134,7 @@ SERVICES = {
             {"name": "The Verge", "url": "https://www.theverge.com/rss/google/index.xml", "limit": 20},
             *AI_MEDIA,
             {"name": "Googleニュース", "url": google_news('"Gemini" Google AI'), "limit": 30},
+            {"name": "Googleニュース", "url": google_news('"Gemini" Google AI', RECENT), "limit": 40},
         ],
     },
     "grok": {
@@ -142,6 +154,7 @@ SERVICES = {
             {"name": "TechCrunch", "url": "https://techcrunch.com/tag/grok/feed/", "limit": 20},
             *AI_MEDIA,
             {"name": "Googleニュース", "url": google_news("xAI OR Grok"), "limit": 30},
+            {"name": "Googleニュース", "url": google_news("xAI OR Grok", RECENT), "limit": 40},
         ],
     },
     "deepseek": {
@@ -160,6 +173,7 @@ SERVICES = {
             {"name": "TechCrunch", "url": "https://techcrunch.com/tag/deepseek/feed/", "limit": 20},
             *AI_MEDIA,
             {"name": "Googleニュース", "url": google_news("DeepSeek"), "limit": 30},
+            {"name": "Googleニュース", "url": google_news("DeepSeek", RECENT), "limit": 40},
         ],
     },
     "copilot": {
@@ -187,6 +201,7 @@ SERVICES = {
              "title_only": True},
             *AI_MEDIA,
             {"name": "Googleニュース", "url": google_news('"Copilot" Microsoft'), "limit": 30},
+            {"name": "Googleニュース", "url": google_news('"Copilot" Microsoft', RECENT), "limit": 40},
         ],
     },
 }
@@ -222,22 +237,28 @@ UNRELIABLE_PUBLISHERS = re.compile(
 #   laodong.vn: 海外サイトの自動翻訳(上と同じ)
 #   moomoo.com: 投資アプリの利用者投稿(「ねえ @grok、…」のような個人の書き込み)
 #   t.co: X(旧Twitter)の投稿へのリンク
+#   esecurityplanet.com: 半年前の記事の日本語訳が、新しい日付で何度も出てくる(12/25 に公開日を確認)
+#   dosyahaber.com: トルコのニュースサイトの自動翻訳
+#   news.lavx.hu: 数分おきに自動で記事を量産しているサイト / meteoraweb.com: イタリアのWeb制作会社の宣伝ブログ
 #   chaincatcher.com: 中国の暗号資産ニュースの自動翻訳(panewslab.com などと同じ)
 #   ai.freelance-job.com: 記者名のない自動作成風のまとめ記事。ファクトチェック(12/11)で、他社の製品名の取り違え
 #     (Meta の「Muse」を Microsoft の製品と書く)や、方針の発表を「公開を制限」と書く大げさな見出しが見つかった
 UNRELIABLE_DOMAINS = ("hashout.jp", "mezha.net", "vietnam.vn", "martincid.com", "techflowpost.com",
                       "panewslab.com", "ai-market.jp", "laodong.vn", "moomoo.com", "t.co", "ai.freelance-job.com",
-                      "chaincatcher.com")
+                      "chaincatcher.com", "esecurityplanet.com", "news.lavx.hu", "meteoraweb.com",
+                      "dosyahaber.com")
 # ニュースではない「〇〇とは？〜を解説」「〜する方法｜…」のような解説・使い方の記事。
 # 内容を更新するたびに日付だけが新しくなるため、ニュースの日付として正しくない(例: 古いモデルの解説が今日の日付で並ぶ)
 EVERGREEN_TITLE = re.compile(r"とは[？?].*(解説|紹介|違い|比較|まとめ)|方法[｜|]|徹底解説|(特徴|料金|使い方)[^。]*を解説"
                              r"|[？?][^？?]*(違い|設定|対策|方法|使い方|料金|ステップ)[^？?]*を解説"
                              # 他社の製品への乗り換え手順(「〇〇を△△に移行する」)。会社が主語のニュース
                              # (「xAI、旧モデルのユーザーをGrok 5に移行する」)は読点があるので当てはまらない
-                             r"|^[^、。,]+を[^、。,]+(に|へ)移行する(\s+-\s+[^-]+)?$|^Migrate your ")
+                             r"|^[^、。,]+を[^、。,]+(に|へ)移行する(\s+-\s+[^-]+)?$|^Migrate your "
+                             # ソフトの紹介ページ(窓の杜の「「Gemini」Googleが開発した対話型生成AI／大規模言語モデル」など)
+                             r"|^「[^」]+」\S+が開発した[^、。]*／")
 # ニュースではない、セミナー・勉強会などの宣伝(参加者の募集)
 EVENT_AD_TITLE = re.compile(r"(ウェビナー|セミナー|勉強会|講座|説明会|ハンズオン|ワークショップ)[^。]*"
-                            r"(開催|参加無料|無料招待|申込|受付|募集)|(開催|参加無料)[^。]*(ウェビナー|セミナー|勉強会|講座)")
+                            r"(開催|参加無料|無料招待|申込|受付|募集)|(開催|参加無料)[^。]*(ウェビナー|セミナー|勉強会|講座)|聴講無料|」に出展")
 # ---------------------------------------------------------------------
 
 app = Flask(__name__)
@@ -423,6 +444,7 @@ _raw_cache = {}
 
 
 RETRY_WAIT_SECONDS = 2
+FIRST_DATES_DAYS = 90           # Googleニュースの記事の「最初に見た日付」を覚えておく日数
 CARRY_OVER_SECONDS = 3 * 3600   # 取得に失敗した取得先の前回の記事を残すのは、前回の取得がこの時間以内のときだけ
 
 
@@ -593,6 +615,37 @@ def title_key(text):
     return re.sub(r"\W", "", text.lower())
 
 
+def is_placeholder_time(dt):
+    """Googleニュースが、少し古い記事の時刻の代わりに入れる仮の時刻(太平洋時間の0時)かどうか。
+    太平洋時間の0時は、UTC では冬は8時、夏時間は7時(切り替わる3月と11月はどちらもありえる)。"""
+    hours = {3: (7, 8), 11: (7, 8), 12: (8,), 1: (8,), 2: (8,)}.get(dt.month, (7,))
+    return dt.hour in hours and (dt.minute, dt.second) == (0, 0)
+
+
+def fix_google_dates(items, first_dates):
+    """Googleニュースの記事の日付を、最初に見つけたときの日付に直す。
+
+    Googleニュースは同じ記事の日付を後から新しく付け替えることがあり、そのまま使うと古い記事が最新のように並ぶ。
+    first_dates は {記事のリンク: 最初に見た日時(ISO形式)}。今回の分を足して、古いものを消した辞書を返す。
+    """
+    dates = dict(first_dates or {})
+    for item in items:
+        if not item.get("site"):
+            continue
+        now_date = item["published"]
+        first = dates.get(item["link"])
+        if first:
+            first = datetime.fromisoformat(first)
+            # 前より新しくなっていれば元の日付に戻す。仮の時刻に変わっただけなら、分かっている正確な時刻を使う
+            if first < now_date or (is_placeholder_time(now_date) and first - now_date < timedelta(days=1)):
+                item["published"] = first
+        dates[item["link"]] = item["published"].isoformat()
+        # 仮の時刻しか分からない記事は、日付だけを表示する
+        item["date_only"] = item["date_only"] or is_placeholder_time(item["published"])
+    limit = (datetime.now(timezone.utc) - timedelta(days=FIRST_DATES_DAYS)).isoformat()
+    return {k: v for k, v in dates.items() if v >= limit}
+
+
 def is_same_story(a, b):
     """2つの記事が同じニュース(媒体違いの同じ記事)かどうか。"""
     ka, kb = title_key(a["core"]), title_key(b["core"])
@@ -600,6 +653,10 @@ def is_same_story(a, b):
         return True
     if min(len(ka), len(kb)) < 12 or abs(a["published"] - b["published"]) > timedelta(days=3):
         return False
+    # 片方がもう片方の見出しに副題を足しただけなら同じ記事(例: 転載先で「…1月中旬から／Windows/Mac版が対象」と長くなる)
+    short, long_ = sorted((ka, kb), key=len)
+    if len(short) >= 25 and long_.startswith(short):
+        return True
     # 数字(バージョン・日付・金額)が違えば別の記事(例: 「新機能 5月」と「新機能 2月」)
     if re.findall(r"\d+(?:\.\d+)?", a["core"]) != re.findall(r"\d+(?:\.\d+)?", b["core"]):
         return False
@@ -631,7 +688,11 @@ def load_snapshot(key):
         data = json.loads(download(SNAPSHOT_URL + f"{key}.json"))
         for item in data["items"]:
             item["published"] = datetime.fromisoformat(item["published"])
-        return {"items": data["items"], "last_success": data["last_success"]}
+        # first_dates がない古い形式なら、表示していた記事の日付から作る
+        first_dates = data.get("first_dates")
+        if first_dates is None:
+            first_dates = {i["link"]: i["published"].isoformat() for i in data["items"] if i.get("site")}
+        return {"items": data["items"], "last_success": data["last_success"], "first_dates": first_dates}
     except Exception as e:
         log.info("[%s] 前回の取得結果を読み込めませんでした (%r)", key, e)
         return None
@@ -674,10 +735,14 @@ def get_news(service_key):
 
     now = time.time()
     carried_from = None
+    # 前回の結果(手元になければ公開中のサイトから)。日付の付け替えを見つけるのと、取得に失敗したときの代わりに使う
+    if not (cached and cached.get("items")):
+        cached = load_snapshot(service_key)
+    first_dates = fix_google_dates(items, (cached or {}).get("first_dates"))
     if failed and ok:
         # 一部の取得先だけ失敗した(一時的なことが多い): その取得先の前回の記事を残し、一覧から急に消えないようにする。
         # 古くなりすぎないよう、前回の取得が CARRY_OVER_SECONDS 以内のときだけ
-        prev = cached if cached and cached.get("items") else load_snapshot(service_key)
+        prev = cached
         if prev and prev.get("last_success") and now - prev["last_success"] < CARRY_OVER_SECONDS:
             kept = [i for i in prev["items"] if i.get("source") in failed]
             if kept:
@@ -687,9 +752,6 @@ def get_news(service_key):
     unique.sort(key=lambda i: i["published"], reverse=True)
     unique = unique[:MAX_ITEMS]
 
-    if not ok and not (cached and cached.get("items")):
-        # 1つも取得できず、手元に前回の内容もない(起動直後など): 公開中のサイトに保存してある前回分を探す
-        cached = load_snapshot(service_key)
     if ok:
         result = {"items": unique, "last_success": now, "stale": False}
     elif cached and cached.get("items"):
@@ -697,7 +759,7 @@ def get_news(service_key):
         result = {"items": cached["items"], "last_success": cached["last_success"], "stale": True}
     else:
         result = {"items": [], "last_success": None, "stale": True}
-    result.update(time=now, errors=errors, carried_from=carried_from)
+    result.update(time=now, errors=errors, carried_from=carried_from, first_dates=first_dates)
     _cache[service_key] = result
 
     log.info("[%s] 取得先 成功 %d/%d・表示 %d件・重複まとめ %d件・除外 %s%s",
